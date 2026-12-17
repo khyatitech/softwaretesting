@@ -86,7 +86,7 @@ nav .navbtn{background:var(--blue);color:#fff;padding:10px 18px;border-radius:9p
 .field input,.field select,.field textarea{width:100%;padding:12px;border:1px solid #d5dcea;border-radius:9px;font:inherit;background:#fcfdff;transition:border-color .2s,box-shadow .2s}
 .field input:focus,.field select:focus,.field textarea:focus{outline:0;border-color:var(--blue);box-shadow:0 0 0 4px #082e8318}
 .field textarea{min-height:90px;resize:vertical}
-.consent{display:flex;gap:9px;font-size:13px;color:var(--muted);margin:6px 0 18px}.submit{width:100%;font-size:16px}
+.consent{display:flex;gap:9px;font-size:13px;color:var(--muted);margin:6px 0 18px}.submit{width:100%;font-size:16px}.submit[disabled]{opacity:.75;cursor:wait}
 .cgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:36px}
 .cc{border:1px solid var(--line);border-radius:14px;padding:26px;text-align:center;transition:transform .25s}.cc:hover{transform:translateY(-5px)}
 .cc .em{font-size:28px}.cc h3{color:var(--blue);margin:8px 0 4px;font-size:19px}.cc a{color:var(--muted);font-size:14px;overflow-wrap:anywhere}.cc a:hover{color:var(--orange)}
@@ -201,7 +201,7 @@ nav a.act:not(.navbtn){color:var(--orange)}.nb{display:inline-block;background:#
 <div class="fields">
 <div class="field"><label for="fullname">Full name *</label><input id="fullname" name="Full Name" autocomplete="name" required></div>
 <div class="field"><label for="email">Email address *</label><input id="email" name="Email" type="email" autocomplete="email" required></div>
-<div class="field"><label for="mobile">Mobile number *</label><input id="mobile" name="Mobile Number" type="tel" pattern="[0-9+() \-]{10,18}" autocomplete="tel" required></div>
+<div class="field"><label for="mobile">Mobile number *</label><input id="mobile" name="Mobile Number" type="tel" pattern="[0-9+ \-]{10,15}" title="Enter a 10-digit mobile number" inputmode="tel" autocomplete="tel" required></div>
 <div class="field"><label for="city">City *</label><input id="city" name="City" required></div>
 <div class="field full"><label for="education">Education *</label><select id="education" name="Education" required><option value="">Select education</option><option>12th Pass</option><option>Diploma</option><option>Graduate</option><option>Post Graduate</option><option>Working Professional</option><option>Other</option></select></div>
 
@@ -224,7 +224,7 @@ nav a.act:not(.navbtn){color:var(--orange)}.nb{display:inline-block;background:#
 <div class="fields">
 <div class="field"><label for="j_name">Full name *</label><input id="j_name" name="Full Name" autocomplete="name" required></div>
 <div class="field"><label for="j_email">Email address *</label><input id="j_email" name="Email" type="email" autocomplete="email" required></div>
-<div class="field"><label for="j_mobile">Mobile number *</label><input id="j_mobile" name="Mobile Number" type="tel" pattern="[0-9+() \-]{10,18}" autocomplete="tel" required></div>
+<div class="field"><label for="j_mobile">Mobile number *</label><input id="j_mobile" name="Mobile Number" type="tel" pattern="[0-9+ \-]{10,15}" title="Enter a 10-digit mobile number" inputmode="tel" autocomplete="tel" required></div>
 <div class="field"><label for="j_city">City *</label><input id="j_city" name="City" required></div>
 <div class="field"><label for="j_qual">Highest qualification *</label><select id="j_qual" name="Qualification" required><option value="">Select</option><option>12th Pass</option><option>Diploma</option><option>Graduate</option><option>Post Graduate</option><option>Other</option></select></div>
 <div class="field"><label for="j_exp">Experience *</label><select id="j_exp" name="Experience" required><option value="">Select</option><option>Fresher</option><option>Less than 1 year</option><option>1 to 3 years</option><option>More than 3 years</option></select></div>
@@ -280,14 +280,18 @@ f.addEventListener('submit',async e=>{e.preventDefault();sb.disabled=true;sb.tex
  try{
   if(APPS_SCRIPT_URL){
    const fd=new FormData(f),pr=new URLSearchParams();fd.forEach((v,k)=>pr.append(k,v));pr.append('form_type',f.dataset.type);
-   await fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:pr});
+   const req=fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:pr,keepalive:true});req.catch(()=>{});
+   /* success after the request is on its way (max 4 seconds); a real network error still shows the fallback */
+   await Promise.race([req,new Promise(r=>setTimeout(r,4000))]);
   }else{
-   const r=await fetch('https://formsubmit.co/ajax/khyatisoftware@gmail.com',{method:'POST',headers:{'Accept':'application/json'},body:new FormData(f)});
+   const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),9000);
+   const r=await fetch('https://formsubmit.co/ajax/khyatisoftware@gmail.com',{method:'POST',headers:{'Accept':'application/json'},body:new FormData(f),signal:ctl.signal});
+   clearTimeout(tm);
    const d=await r.json().catch(()=>({}));
-   if(!(r.ok&&(d.success===true||d.success==='true'))||/activat/i.test(d.message||''))throw new Error('Mail service not ready');
+   if(!(r.ok&&(d.success===true||d.success==='true'))||/activat/i.test(d.message||''))throw new Error(d.message||'Mail service not activated yet');
   }
   f.reset();msg.style.color='#15803d';msg.textContent=f.dataset.ok;
- }catch(err){msg.style.color='#b91c1c';msg.innerHTML='Sorry, we could not send your form right now. <a href="'+mailFallback(f)+'" style="text-decoration:underline;font-weight:700">Click here to send it by email instead</a> (your details are filled in), or write to khyatisoftware@gmail.com.'}
+ }catch(err){console.error('Form error:',err);const why=err.name==='AbortError'?'Request timed out':(err.message==='Failed to fetch'?'Network blocked or offline':err.message);msg.style.color='#b91c1c';msg.innerHTML='Sorry, we could not send your form right now. <small style="display:block;margin:4px 0">Reason: '+why+'</small><a href="'+mailFallback(f)+'" style="text-decoration:underline;font-weight:700">Click here to send it by email instead</a> (your details are filled in), or write to khyatisoftware@gmail.com.'}
  sb.disabled=false;sb.textContent=lab})});
 /* scroll progress bar */
 const bar=document.getElementById('prog-top');
